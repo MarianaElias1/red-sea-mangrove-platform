@@ -83,11 +83,12 @@ def _cog_to_png(tif_path: str, band_indexes, max_dim: int = 800):
     from rasterio.enums import Resampling
 
     with rasterio.open(tif_path) as src:
-        wgs84 = CRS.from_epsg(4326)
-        b     = transform_bounds(src.crs, wgs84, *src.bounds)
-        ratio = min(max_dim / src.width, max_dim / src.height)
-        out_w = max(int(src.width  * ratio), 1)
-        out_h = max(int(src.height * ratio), 1)
+        wgs84    = CRS.from_epsg(4326)
+        b        = transform_bounds(src.crs, wgs84, *src.bounds)
+        ratio    = min(max_dim / src.width, max_dim / src.height)
+        out_w    = max(int(src.width  * ratio), 1)
+        out_h    = max(int(src.height * ratio), 1)
+        nodata_v = src.nodata  # None if not set in the file
 
         if band_indexes:
             data = src.read(
@@ -100,18 +101,28 @@ def _cog_to_png(tif_path: str, band_indexes, max_dim: int = 800):
                             resampling=Resampling.average)
             data = np.stack([gray, gray, gray])
 
-    # 2-98 percentile stretch per band → uint8
+    # Alpha mask: NoData pixels → fully transparent (alpha=0)
+    # Treat 0 as nodata when the file doesn't declare one (common for satellite imagery).
+    if nodata_v is not None and not (isinstance(nodata_v, float) and np.isnan(nodata_v)):
+        nodata_mask = np.all(data == nodata_v, axis=0)
+    else:
+        nodata_mask = np.all(data == 0, axis=0)
+
+    # 2-98 percentile stretch on valid pixels only → uint8
     data = data.astype(np.float32)
     for i in range(3):
-        v = data[i][data[i] > 0]
+        v = data[i][~nodata_mask]
         lo, hi = (np.percentile(v, [2, 98]) if v.size else (0.0, 1.0))
         data[i] = np.clip(
             (data[i] - lo) / max(hi - lo, 1e-6) * 255.0, 0, 255
         )
-    arr = np.moveaxis(data.astype(np.uint8), 0, -1)  # (H, W, 3)
+
+    rgb   = np.moveaxis(data.astype(np.uint8), 0, -1)       # (H, W, 3)
+    alpha = np.where(nodata_mask, 0, 255).astype(np.uint8)   # (H, W) transparent where NoData
+    rgba  = np.dstack([rgb, alpha])                           # (H, W, 4) RGBA
 
     buf = BytesIO()
-    Image.fromarray(arr, "RGB").save(buf, format="PNG", optimize=True)
+    Image.fromarray(rgba, "RGBA").save(buf, format="PNG", optimize=True)
     b64 = base64.b64encode(buf.getvalue()).decode()
 
     return b64, [[b[1], b[0]], [b[3], b[2]]]  # base64 str, [[S,W],[N,E]]
@@ -196,23 +207,31 @@ def _build_split_html(lat, lon, zoom, hex_b64, hex_bounds, planet_b64, planet_bo
     map.fitBounds(planetLayer.getBounds(), {{padding:[30,30]}});
 
     // ── Custom draggable split slider ────────────────────────────────────────
+    // applyClip must use containerPointToLayerPoint so the CSS clip rect is
+    // expressed in LAYER space (which accounts for Leaflet's internal CSS
+    // transform on the MapPane). Without this conversion the clip boundary
+    // appears offset from the slider handle whenever the map has been panned.
     var divLine  = document.getElementById('div-line');
     var wrap     = document.getElementById('wrap');
-    var split    = 50;   // current split position in percent
+    var split    = 50;
     var dragging = false;
 
     function applyClip(pct) {{
       split = Math.max(0, Math.min(100, pct));
-      var sz = map.getSize();
-      var w  = sz.x, h = sz.y;
-      var cx = Math.round(w * split / 100);
-      map.getPane('hexPane').style.clip    = 'rect(0px,'+cx+'px,'+h+'px,0px)';
-      map.getPane('planetPane').style.clip = 'rect(0px,'+w+'px,'+h+'px,'+cx+'px)';
+      // Convert container corners to layer (transformed) coordinates
+      var nw    = map.containerPointToLayerPoint([0, 0]);
+      var se    = map.containerPointToLayerPoint(map.getSize());
+      var clipX = nw.x + (split / 100) * (se.x - nw.x);
+      map.getPane('hexPane').style.clip =
+        'rect(' + nw.y + 'px,' + clipX + 'px,' + se.y + 'px,' + nw.x + 'px)';
+      map.getPane('planetPane').style.clip =
+        'rect(' + nw.y + 'px,' + se.x + 'px,' + se.y + 'px,' + clipX + 'px)';
       divLine.style.left = split + '%';
     }}
 
     applyClip(50);
-    map.on('resize', function() {{ applyClip(split); }});
+    // Recalculate on every pan/zoom/resize so clip stays in sync with the map
+    map.on('move zoom resize', function() {{ applyClip(split); }});
 
     divLine.addEventListener('mousedown',  function(e) {{ e.preventDefault(); dragging = true; }});
     document.addEventListener('mouseup',   function()  {{ dragging = false; }});
