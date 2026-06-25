@@ -34,18 +34,25 @@ DRIVE_IDS_FILE = os.path.join(OUTPUTS_DIR, "drive_ids.json")
 OVERVIEW_MAP_HEIGHT = 700   # Site Overview (left column)
 DETAIL_MAP_HEIGHT   = 850   # Site Detail comparator (right column)
 
+# ── Platform detection ────────────────────────────────────────────────────────
+# On Windows, leafmap's to_streamlit() → to_html() reads a temp file with the
+# system's cp1252 encoding, crashing on any non-ASCII byte (e.g. bullets in
+# legend HTML).  get_root().render() stays in-memory and avoids this.
+# On Linux (Streamlit Cloud), to_streamlit() must be used instead: it sets up
+# the localtileserver proxy URL so the remote browser can reach COG tiles that
+# are served from the container's localhost.  get_root().render() embeds raw
+# "http://localhost:PORT/..." tile URLs that the remote browser cannot reach.
+_IS_WINDOWS = os.name == "nt"
+
 # ── Render helper ─────────────────────────────────────────────────────────────
 def render_map(m, height=600, layer_control=True):
-    """
-    Renders folium/leafmap map via get_root().render() (in-memory),
-    bypassing leafmap's Windows cp1252 encoding bug in to_streamlit().
-    layer_control=False is required for split_map (LayerControl treats all
-    TileLayers as mutually-exclusive base layers, breaking the slider).
-    """
     if layer_control:
         m.add_layer_control()
-    html = m.get_root().render()
-    return st_components.html(html, height=height, scrolling=False)
+    if _IS_WINDOWS:
+        html = m.get_root().render()
+        return st_components.html(html, height=height, scrolling=False)
+    else:
+        return m.to_streamlit(height=height)
 
 # ── Load and filter metadata ──────────────────────────────────────────────────
 @st.cache_data

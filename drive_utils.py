@@ -26,12 +26,33 @@ def load_drive_ids() -> dict:
         return json.load(f)
 
 
+def _is_valid_tiff(path: str) -> bool:
+    """
+    Quick sanity check: file exists, is larger than 100 KB, and starts with
+    TIFF magic bytes (II or MM). Google Drive's virus-scan confirmation HTML
+    pages are ~50 KB and fail this check, triggering a re-download.
+    """
+    if not os.path.exists(path):
+        return False
+    if os.path.getsize(path) < 100_000:
+        return False
+    try:
+        with open(path, "rb") as f:
+            magic = f.read(4)
+        return magic[:2] in (b"II", b"MM")
+    except OSError:
+        return False
+
+
 def download_site_cogs(site_name: str) -> tuple[str, str]:
     """
     Download the two COG files for a site from Google Drive into a temp dir.
-    Returns (hexagon_path, planet_path); empty string if the file is unavailable.
+    Returns (hexagon_path, planet_path); empty string if unavailable.
 
-    Safe to call repeatedly — already-downloaded files are not re-fetched.
+    Uses fuzzy=True so gdown bypasses Drive's large-file virus-scan
+    confirmation page (files > ~40 MB trigger it without this flag).
+    Validates the downloaded file with TIFF magic bytes; re-downloads once
+    if a previous attempt left a corrupted HTML page instead of a real TIF.
     """
     import gdown  # lazy import so local mode never needs gdown at startup
 
@@ -47,15 +68,25 @@ def download_site_cogs(site_name: str) -> tuple[str, str]:
     hex_path    = os.path.join(tmp_dir, "hexagon_cog.tif")
     planet_path = os.path.join(tmp_dir, "planet_cog.tif")
 
-    if hex_id and not os.path.exists(hex_path):
-        gdown.download(id=hex_id, output=hex_path, quiet=True)
+    def _fetch(file_id: str, out_path: str) -> None:
+        if _is_valid_tiff(out_path):
+            return  # Already downloaded and valid — skip
+        if os.path.exists(out_path):
+            os.remove(out_path)  # Remove the corrupted/partial file
+        if file_id:
+            gdown.download(
+                id=file_id,
+                output=out_path,
+                quiet=False,
+                fuzzy=True,   # Handles Google Drive large-file confirmation pages
+            )
 
-    if planet_id and not os.path.exists(planet_path):
-        gdown.download(id=planet_id, output=planet_path, quiet=True)
+    _fetch(hex_id,    hex_path)
+    _fetch(planet_id, planet_path)
 
     return (
-        hex_path    if (hex_id    and os.path.exists(hex_path))    else "",
-        planet_path if (planet_id and os.path.exists(planet_path)) else "",
+        hex_path    if _is_valid_tiff(hex_path)    else "",
+        planet_path if _is_valid_tiff(planet_path) else "",
     )
 
 
