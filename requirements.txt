@@ -9,3 +9,4 @@ rio-cogeo>=4.0.0
 localtileserver>=0.8.0
 pyproj>=3.5.0
 gdown>=4.7.0
+Pillow>=9.0.0

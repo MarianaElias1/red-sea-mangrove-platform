@@ -5,15 +5,20 @@ Layout: Site Overview (col left) + Detail Comparator (col right)
 Sidebar: Site selector + Quality Audit
 """
 
+import base64
 import json
 import os
 import re
+import numpy as np
 import folium
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as st_components
 import leafmap.foliumap as leafmap
 from datetime import datetime
+from io import BytesIO
+from PIL import Image
+from folium.plugins import SideBySideLayers
 from streamlit_folium import st_folium
 from drive_utils import cloud_has_both, download_site_cogs, load_drive_ids
 
@@ -31,17 +36,21 @@ CSV_PATH       = os.path.join(OUTPUTS_DIR, "sitios_metadata.csv")
 AUDIT_FILE     = os.path.join(OUTPUTS_DIR, "auditoria_calidad.txt")
 DRIVE_IDS_FILE = os.path.join(OUTPUTS_DIR, "drive_ids.json")
 
+_ESRI_URL = (
+    "https://server.arcgisonline.com/ArcGIS/rest/services"
+    "/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+)
+
 OVERVIEW_MAP_HEIGHT = 700   # Site Overview (left column)
 DETAIL_MAP_HEIGHT   = 850   # Site Detail comparator (right column)
 
 # ── Platform detection ────────────────────────────────────────────────────────
-# On Windows, leafmap's to_streamlit() → to_html() reads a temp file with the
-# system's cp1252 encoding, crashing on any non-ASCII byte (e.g. bullets in
-# legend HTML).  get_root().render() stays in-memory and avoids this.
-# On Linux (Streamlit Cloud), to_streamlit() must be used instead: it sets up
-# the localtileserver proxy URL so the remote browser can reach COG tiles that
-# are served from the container's localhost.  get_root().render() embeds raw
-# "http://localhost:PORT/..." tile URLs that the remote browser cannot reach.
+# On Windows, leafmap's to_streamlit() → to_html() writes a temp file and reads
+# it back with the system's cp1252 encoding, crashing on non-ASCII bytes (e.g.
+# bullets in legend HTML).  get_root().render() stays in-memory and avoids this.
+# On Linux (Streamlit Cloud), to_streamlit() is preferred for compatibility.
+# COG imagery is now embedded as base64 PNG (ImageOverlay), so no localtileserver
+# tile URLs appear in the HTML — this fix works on both platforms.
 _IS_WINDOWS = os.name == "nt"
 
 # ── Render helper ─────────────────────────────────────────────────────────────
@@ -53,6 +62,61 @@ def render_map(m, height=600, layer_control=True):
         return st_components.html(html, height=height, scrolling=False)
     else:
         return m.to_streamlit(height=height)
+
+# ── COG → embedded PNG ───────────────────────────────────────────────────────
+@st.cache_data(show_spinner=False, ttl=3600)
+def _cog_to_png(tif_path: str, band_indexes, max_dim: int = 800):
+    """
+    Read COG at overview resolution → (base64_png_str, [[S,W],[N,E]]).
+
+    Replaces the localtileserver approach for cloud deployment:
+    - localtileserver serves tiles at http://localhost:PORT — unreachable from
+      a remote browser on Streamlit Cloud.
+    - This embeds the raster directly as a base64 PNG in the folium HTML,
+      so no tile server or extra network port is needed.
+
+    band_indexes: tuple e.g. (6, 4, 2) for Planet RGB, or None for grayscale.
+    Must be a tuple (not list) so @st.cache_data can hash it.
+    """
+    import rasterio
+    from rasterio.warp import transform_bounds
+    from rasterio.crs import CRS
+    from rasterio.enums import Resampling
+
+    with rasterio.open(tif_path) as src:
+        wgs84 = CRS.from_epsg(4326)
+        b     = transform_bounds(src.crs, wgs84, *src.bounds)
+        ratio = min(max_dim / src.width, max_dim / src.height)
+        out_w = max(int(src.width  * ratio), 1)
+        out_h = max(int(src.height * ratio), 1)
+
+        if band_indexes:
+            data = src.read(
+                list(band_indexes),
+                out_shape=(3, out_h, out_w),
+                resampling=Resampling.average,
+            )
+        else:
+            gray = src.read(1, out_shape=(out_h, out_w),
+                            resampling=Resampling.average)
+            data = np.stack([gray, gray, gray])
+
+    # 2-98 percentile stretch per band → uint8
+    data = data.astype(np.float32)
+    for i in range(3):
+        v = data[i][data[i] > 0]
+        lo, hi = (np.percentile(v, [2, 98]) if v.size else (0.0, 1.0))
+        data[i] = np.clip(
+            (data[i] - lo) / max(hi - lo, 1e-6) * 255.0, 0, 255
+        )
+    arr = np.moveaxis(data.astype(np.uint8), 0, -1)  # (H, W, 3)
+
+    buf = BytesIO()
+    Image.fromarray(arr, "RGB").save(buf, format="PNG", optimize=True)
+    b64 = base64.b64encode(buf.getvalue()).decode()
+
+    return b64, [[b[1], b[0]], [b[3], b[2]]]  # base64 str, [[S,W],[N,E]]
+
 
 # ── Load and filter metadata ──────────────────────────────────────────────────
 @st.cache_data
@@ -289,54 +353,68 @@ with col2:
             "Hexagon (left, 60s/70s) with PlanetScope (right, 2025)."
         )
 
-        # Plain map (no basemap arg) so the default OSM tile doesn't compete.
         m_detail = leafmap.Map(center=[lat, lon], zoom=14)
-
-        # Explicitly inject Google Satellite as a persistent TileLayer BEFORE
-        # split_map() — this ensures it survives the SideBySideLayers plugin.
         m_detail.add_tile_layer(
-            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            url=_ESRI_URL,
             name="Esri Satellite",
             attribution="Esri, Maxar, Earthstar Geographics",
         )
 
-        m_detail.split_map(
-            left_layer=hex_cog,
-            right_layer=planet_cog,
-            left_args={"layer_name": "Hexagon (60s/70s)"},
-            right_args={
-                "layer_name": "PlanetScope (2025)",
-                "indexes": [6, 4, 2],
-            },
-            left_label="Hexagon (60s/70s)",
-            right_label="PlanetScope (2025)",
-            left_position="bottomleft",
-            right_position="bottomright",
-        )
+        # Embed COG imagery as base64 PNG — no localtileserver needed.
+        # localtileserver serves tiles on http://localhost:PORT which a remote
+        # browser cannot reach on Streamlit Cloud; base64-embedding avoids any
+        # tile-server dependency and works identically on all platforms.
+        with st.spinner("Rendering imagery for comparison…"):
+            hex_b64,    hex_bounds    = _cog_to_png(hex_cog,    None)
+            planet_b64, planet_bounds = _cog_to_png(planet_cog, (6, 4, 2))
 
-        # layer_control=False: prevents LayerControl from treating all TileLayers
-        # as mutually exclusive base layers, which would break the split slider.
+        hex_layer = folium.raster_layers.ImageOverlay(
+            image=f"data:image/png;base64,{hex_b64}",
+            bounds=hex_bounds,
+            name="Hexagon (60s/70s)",
+            opacity=1.0,
+            cross_origin=False,
+            zindex=10,
+        )
+        planet_layer = folium.raster_layers.ImageOverlay(
+            image=f"data:image/png;base64,{planet_b64}",
+            bounds=planet_bounds,
+            name="PlanetScope (2025)",
+            opacity=1.0,
+            cross_origin=False,
+            zindex=10,
+        )
+        hex_layer.add_to(m_detail)
+        planet_layer.add_to(m_detail)
+        SideBySideLayers(
+            layer_left=hex_layer, layer_right=planet_layer
+        ).add_to(m_detail)
+
         render_map(m_detail, height=DETAIL_MAP_HEIGHT, layer_control=False)
 
     else:
         avail_path = hex_cog if has_hex else planet_cog
         label      = "Hexagon (historical)" if has_hex else "Planet (current)"
         missing    = "Planet" if has_hex else "Hexagon"
+        band_tuple = None if has_hex else (6, 4, 2)
         st.warning(
             f"Only **{label}** image available (missing: {missing}). "
             "Simple view active."
         )
         m_detail = leafmap.Map(center=[lat, lon], zoom=14)
         m_detail.add_tile_layer(
-            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            url=_ESRI_URL,
             name="Esri Satellite",
             attribution="Esri, Maxar, Earthstar Geographics",
         )
-        if not has_hex:
-            m_detail.add_raster(avail_path, indexes=[6, 4, 2],
-                                layer_name=label, zoom_to_layer=True)
-        else:
-            m_detail.add_raster(avail_path, layer_name=label, zoom_to_layer=True)
+        with st.spinner("Rendering imagery…"):
+            b64, bounds = _cog_to_png(avail_path, band_tuple)
+        folium.raster_layers.ImageOverlay(
+            image=f"data:image/png;base64,{b64}",
+            bounds=bounds,
+            name=label,
+            opacity=1.0,
+        ).add_to(m_detail)
         render_map(m_detail, height=DETAIL_MAP_HEIGHT, layer_control=False)
 
 # ── Footer ────────────────────────────────────────────────────────────────────
