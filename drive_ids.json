@@ -1,0 +1,110 @@
+{
+  "10_Jeddah": {
+    "hexagon": "1yhzeNUYZLzNPvTyh372fzT-yEU0ycfcR",
+    "planet": "1xeeVsJgFi_ZGBDLG63slFZlaGsVskz7F"
+  },
+  "11_Salm_Alzwaher_North": {
+    "hexagon": "1TCsH5Knv2tnlBGHMr_-wAuGE_VllNdaA",
+    "planet": "1MrqiKUiNdvV3jBSQuD4c_H2Bg55Eud_S"
+  },
+  "12_AlBirk_South": {
+    "hexagon": "1wQMDtMXwXS8fAVsiV_kqr9DgEr6nUP01",
+    "planet": "1TStxzuJD7QTsGbSkcOGfEq_WX6XzCQgt"
+  },
+  "13_AlQahma": {
+    "hexagon": "1bCT50rt586Q4-fKUkciLgp-NK3gtxL_k",
+    "planet": "1OSYGME2fDIZbthzB03zP5ue1zBdXMtg4"
+  },
+  "14_Al-Hareedha_Lagoon": {
+    "hexagon": "1wXhCwk_0qr34X1Hdqst6mjhPWsPvh7w4",
+    "planet": "1FmCD7ABtEPNloZU8aGeHPx_f9dtL0xB7"
+  },
+  "16_DanaBay North": {
+    "hexagon": "19xoACOi0b4M1SgzjZRwrOpxwcvKFtgMh",
+    "planet": "1j75Tu9dFcYNM3cNefXU6dfgkMr0zZZsP"
+  },
+  "16_DanaBay South Farasan Islands": {
+    "hexagon": "1vKlrS-U2QNO4IvARC6KGTnShG8cbYkwc",
+    "planet": "1aKmNiLyoys1bTfhxdg8Uo_ieJfZ2tSBG"
+  },
+  "18_Al Zahbain": {
+    "hexagon": "1ksoyWQU_c4WU5A3f-tmtgsA5MT_wolyU",
+    "planet": "1VyF36wefhSVJylVAbPCB47sno2ilDBNw"
+  },
+  "19_Quman_Island": {
+    "hexagon": "1alafen8doQ_qnXmh7VOWvFgSlozUswS6",
+    "planet": "1DX7jjOm_xrDpHhYWYmfcerLwhw1KRwbb"
+  },
+  "1_Duba_Sea_Lake": {
+    "hexagon": "1mL-QKR8Krfh0Bp4DsyuZ0D_meS6iCtSD",
+    "planet": "18bRaiaty55Ro11Y60kMDfC0vu7YxZ2cU"
+  },
+  "20_Jazan_IndustrialCity": {
+    "hexagon": "1OBmekyS9PBd1zIQDCZz-lCd4tgIDfTQh",
+    "planet": "1ydjEQqBtC0PtUhTh2gsgEdBqoh5JKhvI"
+  },
+  "21_DanaBay_North_02": {
+    "hexagon": "14YvZaO705K57YMkdq2iR2CRU-hvWpouQ",
+    "planet": "19FD8JJco6WEdga81pdKhSWWoc7nvg6_U"
+  },
+  "22_Farasan_Islands_Center": {
+    "hexagon": "1fqmiQ5hlxbUr-1JYYtPHXcPW2DaZ8e8s",
+    "planet": "1sovutm5AldH7JiyW_Zexa8eqS7fXG8FV"
+  },
+  "23_Farasan_Islands_South": {
+    "hexagon": "16TMtqmw4xoLXyoCKs4mtlwNrM14TG4Qi",
+    "planet": "11Fh5M3ailZfKzEYqfZ_Ps6RhewrVWBHS"
+  },
+  "24_RSG_Center_North_01": {
+    "hexagon": "1JfeU0f6M0n9fNt298bt_3rkT21Kn8EXQ",
+    "planet": "1iiKXZrTs0UN3ic4-urMgkePVPZ1xpa9R"
+  },
+  "25_RSG_Center_North_02": {
+    "hexagon": "1rK9hcGSMPZ5phpbHhgFfkXdhJjWwK5se",
+    "planet": ""
+  },
+  "26_RSG_Center_South_01": {
+    "hexagon": "12kzXknWw5l88GECCrCwSaPSM4kJaJFTq",
+    "planet": ""
+  },
+  "28_RSG_Islands": {
+    "hexagon": "1NnsCtX4l7q977Pd34lmU90__Zv9js0Ke",
+    "planet": "1sQLvFOKlzyMwcmLJn5wmaF2a7IOLugb0"
+  },
+  "29_Kaust": {
+    "hexagon": "1Mbay7NDoI82LOng6_HWf77eN8vK1EotZ",
+    "planet": "1d7PMzJNtvzgvI9Phwd2UHWKpigtHAEy4"
+  },
+  "2_Abu Fahad Dune Coast": {
+    "hexagon": "1jyog42x1a-IUOX22Ffxtws9QSLZ0_l_u",
+    "planet": "1-BXZ4mJQd5p4vMvP4sqYhfBNCqb8ajQM"
+  },
+  "30_Salm_South": {
+    "hexagon": "1OtYM51ml2rD5Zx_Qby_HmalBaLydFGve",
+    "planet": "1kXJFfn7V_X3UqQi3HM5bx_ZG1yor8eMI"
+  },
+  "3_Zubaida Coast Guard": {
+    "hexagon": "1IYrZtbL7YtgB4JgI29hlzlMmp1tN_qxp",
+    "planet": "1i9ayEo6CoIBpa0vQnCTCHPDOvmimhMdj"
+  },
+  "4_Red Sea Global Islands North": {
+    "hexagon": "1nMLy2oYkI7Xy6K68b5P0mM7yrq4h69Pk",
+    "planet": "1LXYLS0GBg1-bylgggmCEuhPpjrMN6HOg"
+  },
+  "5_North_of_Shaban_Coast_Guard": {
+    "hexagon": "1hmdXYTqWhMKIawGbZVg_wqEJNmadELoR",
+    "planet": "1oyfOjYVDadFIyJOMxKJa2i76FoP_HDcL"
+  },
+  "7_Rabigh_North": {
+    "hexagon": "",
+    "planet": "1197kiVkMMwsnv_PXwIneU3OJHGwbTOCt"
+  },
+  "7_Rabigh_South": {
+    "hexagon": "",
+    "planet": "13dyA6iq9XkCBza21Slex213Awe7VfhuQ"
+  },
+  "8_Raseel": {
+    "hexagon": "1moXhytVY9SOMsIkZjgeFeafqGY38E-ms",
+    "planet": "1XjOv0lQQzHqZIkh7tJdqko8dMmrP-bJ-"
+  }
+}

@@ -1,0 +1,19 @@
+# ── Local COG raster files (served from Google Drive in cloud) ───────────────
+ready_for_cloud/
+*.tif
+*.img
+*.vrt
+
+# ── Audit log (local research notes, not source code) ────────────────────────
+auditoria_calidad.txt
+
+# ── Python / Streamlit ────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.env
+.streamlit/secrets.toml
+
+# ── OS junk ───────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
