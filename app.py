@@ -119,57 +119,116 @@ def _cog_to_png(tif_path: str, band_indexes, max_dim: int = 800):
 
 def _build_split_html(lat, lon, zoom, hex_b64, hex_bounds, planet_b64, planet_bounds, height):
     """
-    Standalone Leaflet HTML with a working side-by-side split slider.
+    Standalone Leaflet HTML with a custom split slider.
 
-    folium's SideBySideLayers clips layers by their Leaflet pane; when both
-    ImageOverlay objects share the default overlayPane the clip is applied to
-    both at once → slider has no visible effect.  Building the HTML directly
-    lets us assign each image to its own named pane so the plugin clips them
-    independently.  Leaflet and leaflet-side-by-side load from CDN.
+    Why not split_map() or leaflet-side-by-side plugin:
+    - split_map() uses localtileserver → serves tiles on http://localhost:PORT
+      → unreachable from a remote browser on Streamlit Cloud.
+    - leaflet-side-by-side calls layer.getContainer(), which is undefined on
+      L.imageOverlay → clip is applied to null → silent no-op.
+
+    This implementation clips Leaflet panes directly via CSS `clip` using a
+    custom draggable slider div — no CDN plugin, no getContainer() call.
+    Each image lives in its own named pane so clip is fully independent.
     """
     hb = json.dumps(hex_bounds)
     pb = json.dumps(planet_bounds)
     return f"""<!DOCTYPE html>
 <html><head>
   <meta charset="utf-8"/>
-  <link rel="stylesheet"
-        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
   <style>
     html,body{{margin:0;padding:0;height:100%;}}
-    #map{{height:{height}px;width:100%;}}
+    #wrap{{position:relative;height:{height}px;width:100%;overflow:hidden;}}
+    #map {{height:100%;width:100%;}}
+    #div-line{{
+      position:absolute;top:0;bottom:0;left:50%;
+      width:3px;margin-left:-1px;
+      background:rgba(255,255,255,0.92);
+      box-shadow:0 0 6px rgba(0,0,0,0.55);
+      cursor:ew-resize;z-index:1000;
+    }}
+    #div-knob{{
+      position:absolute;top:50%;left:50%;
+      transform:translate(-50%,-50%);
+      width:38px;height:38px;border-radius:50%;
+      background:#fff;box-shadow:0 0 7px rgba(0,0,0,0.4);
+      display:flex;align-items:center;justify-content:center;
+      font-size:17px;color:#444;user-select:none;
+    }}
+    .lbl{{
+      position:absolute;bottom:18px;z-index:900;
+      background:rgba(0,0,0,0.65);color:#fff;
+      padding:4px 11px;border-radius:4px;font-size:12px;
+      pointer-events:none;font-family:sans-serif;
+    }}
+    #lbl-l{{left:14px;}}
+    #lbl-r{{right:14px;}}
   </style>
 </head><body>
-  <div id="map"></div>
+  <div id="wrap">
+    <div id="map"></div>
+    <div id="div-line"><div id="div-knob">&#8942;</div></div>
+    <div class="lbl" id="lbl-l">Hexagon (60s&#8211;70s)</div>
+    <div class="lbl" id="lbl-r">PlanetScope (2025)</div>
+  </div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://unpkg.com/leaflet-side-by-side/leaflet-side-by-side.js"></script>
   <script>
-    var map = L.map('map').setView([{lat},{lon}],{zoom});
+    var map = L.map('map', {{zoomControl:true}}).setView([{lat},{lon}],{zoom});
 
-    // Esri World Imagery basemap
     L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}',
       {{attribution:'Tiles &copy; Esri &mdash; Esri, Maxar, Earthstar Geographics'}}
     ).addTo(map);
 
-    // Separate panes → SideBySideLayers clips each independently
-    map.createPane('hexPane');
-    map.getPane('hexPane').style.zIndex = 450;
-    map.createPane('planetPane');
-    map.getPane('planetPane').style.zIndex = 450;
+    // Each image in its own named pane → CSS clip is fully independent
+    map.createPane('hexPane');    map.getPane('hexPane').style.zIndex    = 450;
+    map.createPane('planetPane'); map.getPane('planetPane').style.zIndex  = 450;
 
     var hexLayer = L.imageOverlay(
-      'data:image/png;base64,{hex_b64}',
-      {hb},
-      {{pane:'hexPane', opacity:1.0}}
+      'data:image/png;base64,{hex_b64}', {hb}, {{pane:'hexPane', opacity:1.0}}
     ).addTo(map);
-
     var planetLayer = L.imageOverlay(
-      'data:image/png;base64,{planet_b64}',
-      {pb},
-      {{pane:'planetPane', opacity:1.0}}
+      'data:image/png;base64,{planet_b64}', {pb}, {{pane:'planetPane', opacity:1.0}}
     ).addTo(map);
 
-    L.control.sideBySide(hexLayer, planetLayer).addTo(map);
+    // Zoom to the Planet image (precisely cropped to mangrove site)
+    map.fitBounds(planetLayer.getBounds(), {{padding:[30,30]}});
+
+    // ── Custom draggable split slider ────────────────────────────────────────
+    var divLine  = document.getElementById('div-line');
+    var wrap     = document.getElementById('wrap');
+    var split    = 50;   // current split position in percent
+    var dragging = false;
+
+    function applyClip(pct) {{
+      split = Math.max(0, Math.min(100, pct));
+      var sz = map.getSize();
+      var w  = sz.x, h = sz.y;
+      var cx = Math.round(w * split / 100);
+      map.getPane('hexPane').style.clip    = 'rect(0px,'+cx+'px,'+h+'px,0px)';
+      map.getPane('planetPane').style.clip = 'rect(0px,'+w+'px,'+h+'px,'+cx+'px)';
+      divLine.style.left = split + '%';
+    }}
+
+    applyClip(50);
+    map.on('resize', function() {{ applyClip(split); }});
+
+    divLine.addEventListener('mousedown',  function(e) {{ e.preventDefault(); dragging = true; }});
+    document.addEventListener('mouseup',   function()  {{ dragging = false; }});
+    document.addEventListener('mousemove', function(e) {{
+      if (!dragging) return;
+      var r = wrap.getBoundingClientRect();
+      applyClip((e.clientX - r.left) / r.width * 100);
+    }});
+
+    divLine.addEventListener('touchstart',  function(e) {{ e.preventDefault(); dragging = true; }});
+    document.addEventListener('touchend',   function()  {{ dragging = false; }});
+    document.addEventListener('touchmove',  function(e) {{
+      if (!dragging) return;
+      var r = wrap.getBoundingClientRect();
+      applyClip((e.touches[0].clientX - r.left) / r.width * 100);
+    }});
   </script>
 </body></html>"""
 
