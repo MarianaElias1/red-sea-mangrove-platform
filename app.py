@@ -18,7 +18,6 @@ import leafmap.foliumap as leafmap
 from datetime import datetime
 from io import BytesIO
 from PIL import Image
-from folium.plugins import SideBySideLayers
 from streamlit_folium import st_folium
 from drive_utils import cloud_has_both, download_site_cogs, load_drive_ids
 
@@ -116,6 +115,63 @@ def _cog_to_png(tif_path: str, band_indexes, max_dim: int = 800):
     b64 = base64.b64encode(buf.getvalue()).decode()
 
     return b64, [[b[1], b[0]], [b[3], b[2]]]  # base64 str, [[S,W],[N,E]]
+
+
+def _build_split_html(lat, lon, zoom, hex_b64, hex_bounds, planet_b64, planet_bounds, height):
+    """
+    Standalone Leaflet HTML with a working side-by-side split slider.
+
+    folium's SideBySideLayers clips layers by their Leaflet pane; when both
+    ImageOverlay objects share the default overlayPane the clip is applied to
+    both at once → slider has no visible effect.  Building the HTML directly
+    lets us assign each image to its own named pane so the plugin clips them
+    independently.  Leaflet and leaflet-side-by-side load from CDN.
+    """
+    hb = json.dumps(hex_bounds)
+    pb = json.dumps(planet_bounds)
+    return f"""<!DOCTYPE html>
+<html><head>
+  <meta charset="utf-8"/>
+  <link rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <style>
+    html,body{{margin:0;padding:0;height:100%;}}
+    #map{{height:{height}px;width:100%;}}
+  </style>
+</head><body>
+  <div id="map"></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-side-by-side/leaflet-side-by-side.js"></script>
+  <script>
+    var map = L.map('map').setView([{lat},{lon}],{zoom});
+
+    // Esri World Imagery basemap
+    L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}',
+      {{attribution:'Tiles &copy; Esri &mdash; Esri, Maxar, Earthstar Geographics'}}
+    ).addTo(map);
+
+    // Separate panes → SideBySideLayers clips each independently
+    map.createPane('hexPane');
+    map.getPane('hexPane').style.zIndex = 450;
+    map.createPane('planetPane');
+    map.getPane('planetPane').style.zIndex = 450;
+
+    var hexLayer = L.imageOverlay(
+      'data:image/png;base64,{hex_b64}',
+      {hb},
+      {{pane:'hexPane', opacity:1.0}}
+    ).addTo(map);
+
+    var planetLayer = L.imageOverlay(
+      'data:image/png;base64,{planet_b64}',
+      {pb},
+      {{pane:'planetPane', opacity:1.0}}
+    ).addTo(map);
+
+    L.control.sideBySide(hexLayer, planetLayer).addTo(map);
+  </script>
+</body></html>"""
 
 
 # ── Load and filter metadata ──────────────────────────────────────────────────
@@ -353,44 +409,20 @@ with col2:
             "Hexagon (left, 60s/70s) with PlanetScope (right, 2025)."
         )
 
-        m_detail = leafmap.Map(center=[lat, lon], zoom=14)
-        m_detail.add_tile_layer(
-            url=_ESRI_URL,
-            name="Esri Satellite",
-            attribution="Esri, Maxar, Earthstar Geographics",
-        )
-
-        # Embed COG imagery as base64 PNG — no localtileserver needed.
-        # localtileserver serves tiles on http://localhost:PORT which a remote
-        # browser cannot reach on Streamlit Cloud; base64-embedding avoids any
-        # tile-server dependency and works identically on all platforms.
         with st.spinner("Rendering imagery for comparison…"):
             hex_b64,    hex_bounds    = _cog_to_png(hex_cog,    None)
             planet_b64, planet_bounds = _cog_to_png(planet_cog, (6, 4, 2))
 
-        hex_layer = folium.raster_layers.ImageOverlay(
-            image=f"data:image/png;base64,{hex_b64}",
-            bounds=hex_bounds,
-            name="Hexagon (60s/70s)",
-            opacity=1.0,
-            cross_origin=False,
-            zindex=10,
+        st_components.html(
+            _build_split_html(
+                lat, lon, 14,
+                hex_b64, hex_bounds,
+                planet_b64, planet_bounds,
+                DETAIL_MAP_HEIGHT,
+            ),
+            height=DETAIL_MAP_HEIGHT,
+            scrolling=False,
         )
-        planet_layer = folium.raster_layers.ImageOverlay(
-            image=f"data:image/png;base64,{planet_b64}",
-            bounds=planet_bounds,
-            name="PlanetScope (2025)",
-            opacity=1.0,
-            cross_origin=False,
-            zindex=10,
-        )
-        hex_layer.add_to(m_detail)
-        planet_layer.add_to(m_detail)
-        SideBySideLayers(
-            layer_left=hex_layer, layer_right=planet_layer
-        ).add_to(m_detail)
-
-        render_map(m_detail, height=DETAIL_MAP_HEIGHT, layer_control=False)
 
     else:
         avail_path = hex_cog if has_hex else planet_cog

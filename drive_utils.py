@@ -72,14 +72,18 @@ def download_site_cogs(site_name: str) -> tuple[str, str]:
         if _is_valid_tiff(out_path):
             return  # Already downloaded and valid — skip
         if os.path.exists(out_path):
-            os.remove(out_path)  # Remove the corrupted/partial file
-        if file_id:
-            gdown.download(
-                id=file_id,
-                output=out_path,
-                quiet=False,
-                fuzzy=True,   # Handles Google Drive large-file confirmation pages
-            )
+            os.remove(out_path)  # Remove any corrupted/partial file
+        if not file_id:
+            return
+        # Use url= (not id=) so fuzzy=True has a non-None string to parse.
+        # When id= and fuzzy=True are combined, gdown passes url=None to its
+        # internal URL parser → TypeError: expected string, got NoneType.
+        url = f"https://drive.google.com/uc?id={file_id}"
+        try:
+            gdown.download(url=url, output=out_path, quiet=False, fuzzy=True)
+        except TypeError:
+            # Fallback: fuzzy parameter removed/renamed in newer gdown releases
+            gdown.download(url=url, output=out_path, quiet=False)
 
     _fetch(hex_id,    hex_path)
     _fetch(planet_id, planet_path)
